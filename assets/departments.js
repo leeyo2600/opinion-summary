@@ -93,7 +93,7 @@ $('department-form').addEventListener('submit', async (event) => {
   submitting = true; validate(); showError('');
   try {
     const response = await api('/api/departments/jobs', {method: 'POST', headers: {'X-CSRF-Token': csrf}, body: data});
-    $('consent').checked = false; $('workbook').value = $('departments').value = '';
+    $('workbook').value = $('departments').value = '';
     updateJob(response.job);
   } catch (error) { showError(error.message); }
   finally { submitting = false; validate(); }

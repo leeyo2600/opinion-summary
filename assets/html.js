@@ -203,7 +203,7 @@ form.addEventListener('submit', async (event) => {
   submitting = true; validate(); $('generate').textContent = '문서 전달 중…'; showError('');
   try {
     const response = await api('/api/jobs', {method: 'POST', headers: {'X-CSRF-Token': csrf}, body: data});
-    $('consent').checked = false; files = []; renderFiles(); submitting = false;
+    files = []; renderFiles(); submitting = false;
     updateJob(response.job, true);
   } catch (error) { showError(error.message); }
   finally { submitting = false; $('generate').textContent = '생성'; validate(); }

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>관련부서 찾기</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/assets/html.css">
+</head>
+<body class="departments">
+<div class="shell login"><main>
+  <h1>관련부서 찾기</h1>
+  <form method="post" action="/login" class="input-column">
+    <label for="password">접속 암호</label>
+    <div class="secret-field"><input id="password" name="password" type="password" autocomplete="current-password" required autofocus></div>
+    {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+    <p><button class="primary" type="submit">들어가기</button></p>
+  </form>
+  <footer><p>공유받은 암호를 입력해주세요. API 키나 개인 비밀번호를 입력하는 칸이 아닙니다.</p></footer>
+</main></div>
+</body>
+</html>

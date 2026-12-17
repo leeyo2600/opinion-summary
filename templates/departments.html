@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>관련부서 찾기 | 업무지원</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/html.css">
+  <script defer src="/assets/web-shim.js"></script>
+  <script defer src="/assets/departments.js"></script>
+</head>
+<body class="departments">
+<header class="site-header">
+  <div class="brand"><span class="agency-logo"><img src="/assets/mois-logo.jpg" alt="행정안전부" width="942" height="228"></span><strong>의견조회 요약 도우미</strong><nav class="site-nav" aria-label="기능 선택"><a href="/">법령 요약</a><a href="/departments" aria-current="page">관련부서 찾기</a></nav></div>
+</header>
+<div class="shell">
+  <main>
+    <section id="input-view" aria-labelledby="input-title">
+      <h1 id="input-title" tabindex="-1">관련부서 찾기</h1>
+      <form id="department-form">
+        <div class="input-grid">
+          <section class="input-column">
+            <div class="panel-heading"><h2>1. 자료 선택</h2><details class="help"><summary aria-label="자료 선택 도움말">?</summary><div>엑셀 첫 시트의 첫 행에 “법령명”과 “주요내용”(또는 “제안이유 및 주요내용”) 열이 필요합니다.<br><br>부서 CSV에는 “관련부서”와 “업무기능” 열이 필요합니다. 기본 부서표가 들어 있으며, 새 파일을 선택하면 이 브라우저 탭에서 그 표를 사용합니다.</div></details></div>
+            <div class="field">
+              <p class="field-title">법령 요약 엑셀</p>
+              <label id="summary-option" class="consent inline" hidden><input id="use-summary" type="checkbox"><span id="summary-label"></span></label>
+              <div id="workbook-row" class="file-row"><label class="file-picker">엑셀 선택<input id="workbook" type="file" accept=".xlsx" aria-label="법령 요약 엑셀 선택"></label><span id="workbook-name">선택한 파일 없음</span></div>
+            </div>
+            <div class="field">
+              <p class="field-title">부서 업무기능 CSV</p>
+              <div class="file-row"><label class="file-picker">CSV 선택<input id="departments" type="file" accept=".csv" aria-label="부서 업무기능 CSV 선택"></label><span id="departments-name">저장된 부서표 확인 중</span></div>
+            </div>
+          </section>
+          <section class="input-column">
+            <div class="panel-heading"><h2>2. 인증정보</h2><details class="help"><summary aria-label="인증정보 도움말">?</summary><div>KURE로 업무기능이 가까운 부서 후보를 찾고, OpenAI 모델이 후보를 검토해 최대 2개를 고릅니다. 관련 부서가 없으면 “해당없음”으로 기록합니다.<br><br>KURE 계정이 원문 저장에 동의한 상태로 보이면 작업을 중단합니다. 두 서비스의 API 사용량이 각각 발생합니다.</div></details></div>
+            <label for="api-key">OpenAI API 키</label>
+            <div class="secret-field"><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="API 키를 입력해주세요" required><button class="secret-toggle" type="button" aria-controls="api-key" aria-label="OpenAI API 키 보기">보기</button></div>
+            <label for="kure-key">KURE API 키</label>
+            <div class="secret-field"><input id="kure-key" type="password" autocomplete="off" spellcheck="false" placeholder="API 키를 입력해주세요" required><button class="secret-toggle" type="button" aria-controls="kure-key" aria-label="KURE API 키 보기">보기</button></div>
+            <p id="key-status" class="caption">기본 키가 설정되어 있습니다. 바꿔 입력한 키는 이 브라우저 탭에서만 사용합니다.</p>
+          </section>
+        </div>
+        <p id="input-error" class="notice error" role="alert" hidden></p>
+        <div class="form-footer">
+          <label class="consent"><input id="consent" type="checkbox"><span>외부 전송이 허용된 자료이며, 이 웹 서버(Vercel)와 KURE, OpenAI API 전송에 동의합니다.</span></label>
+          <button id="start" class="primary" type="submit" disabled>관련부서 찾기</button>
+        </div>
+      </form>
+    </section>
+    <section id="processing-view" aria-labelledby="processing-title" hidden>
+      <h1 id="processing-title" tabindex="-1">관련부서 찾는 중</h1>
+      <div class="panel processing-panel">
+        <span class="caption">경과 시간</span><strong id="elapsed" class="elapsed">0분 0초</strong>
+        <p class="loading-line"><span class="spinner" aria-hidden="true"></span>처리 중 · 잠시 기다려주세요</p>
+        <progress id="progress" max="1" value="0" aria-label="작업 진행률"></progress>
+        <p id="progress-count" class="caption"></p><p id="progress-message" aria-live="polite"></p>
+      </div>
+      <p id="connection-error" class="notice warning" role="status" hidden></p>
+    </section>
+    <section id="result-view" aria-labelledby="result-title" hidden>
+      <h1 id="result-title" tabindex="-1">관련부서 찾기 결과</h1>
+      <p id="fatal" class="notice error" role="alert" hidden></p>
+      <p id="result-count" class="notice"></p>
+      <a id="download" class="primary" href="#">엑셀 내려받기 (.xlsx)</a>
+      <button id="restart" class="secondary" type="button">다른 자료로 다시 찾기</button>
+      <p class="caption">추천은 참고자료입니다. 활용 전 업무기능과 주요내용을 대조해주세요.</p>
+      <details id="issues" class="accordion" open hidden><summary>확인사항</summary><ul id="issue-list"></ul></details>
+      <details id="preview" class="accordion" open><summary>결과 미리보기</summary><div class="table-scroll"><table><caption class="sr-only">법령별 관련부서</caption><thead><tr><th>법령명</th><th>관련부서</th><th>1차 추천</th><th>변경여부</th><th>신뢰도</th><th>검토의견</th></tr></thead><tbody id="result-rows"></tbody></table></div></details>
+    </section>
+  </main>
+  <footer><p>AI 추천은 업무 검토를 돕는 참고자료입니다. 외부 전송이 허용된 자료만 등록해주세요.</p><small>© 2026 행정안전부 데이터정보화담당관</small></footer>
+</div>
+</body>
+</html>

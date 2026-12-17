@@ -1,0 +1,9 @@
+flask==3.1.0
+httpx==0.28.1
+openpyxl==3.1.5
+defusedxml==0.7.1
+pypdf==6.19.0
+requests==2.34.2
+tzdata
+certifi
+jdk4py==25.0.5.1

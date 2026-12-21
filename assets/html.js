@@ -8,7 +8,7 @@ function setSecretVisible(id, visible) {
   const button = $(`toggle-${id}`);
   button.textContent = visible ? '숨기기' : '보기';
   button.setAttribute('aria-pressed', String(visible));
-  button.setAttribute('aria-label', `${id === 'api-key' ? 'OpenAI API 키' : '국가법령정보 API 키'} ${visible ? '숨기기' : '보기'}`);
+  button.setAttribute('aria-label', `${id === 'api-key' ? 'BizRouter API 키' : '국가법령정보 API 키'} ${visible ? '숨기기' : '보기'}`);
 }
 for (const id of ['api-key', 'law-oc']) {
   $(`toggle-${id}`).addEventListener('click', () => setSecretVisible(id, $(id).type === 'password'));

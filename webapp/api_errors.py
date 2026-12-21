@@ -4,9 +4,9 @@ from urllib.parse import quote, urlparse
 
 
 CODE_HELP = {
-    'insufficient_quota': 'API 잔액 또는 사용 한도가 부족합니다. OpenAI의 결제·사용 한도를 확인해주세요.',
-    'invalid_api_key': 'API 키 인증에 실패했습니다. OpenAI에서 발급한 유효한 키인지 확인해주세요.',
-    'model_not_found': '요청 모델을 찾을 수 없거나 사용할 권한이 없습니다. OpenAI의 모델 사용 권한을 확인해주세요.',
+    'insufficient_quota': 'API 잔액 또는 사용 한도가 부족합니다. BizRouter의 크레딧·사용 한도를 확인해주세요.',
+    'invalid_api_key': 'API 키 인증에 실패했습니다. BizRouter에서 발급한 유효한 키(sk-br-v1-…)인지 확인해주세요.',
+    'model_not_found': '요청 모델을 찾을 수 없거나 사용할 권한이 없습니다. BizRouter 키의 모델 사용 범위를 확인해주세요.',
     'unsupported_country_region_territory': '현재 접속 지역에서 API 접근이 허용되지 않았습니다. 서비스의 지원 지역과 기관의 인터넷 접속 경로를 확인해주세요.',
 }
 
@@ -26,7 +26,7 @@ def safe_detail(value, key, limit=400):
 
 def http_error_message(response, url, model, key):
     host = urlparse(url).hostname
-    provider = 'OpenAI' if host == 'api.openai.com' else 'LLM'
+    provider = 'BizRouter' if host == 'api.bizrouter.ai' else 'LLM'
     status = response.status_code
     try:
         body = response.json()
@@ -42,7 +42,7 @@ def http_error_message(response, url, model, key):
     hint = CODE_HELP.get(code)
     if not hint:
         if status == 401:
-            hint = 'OpenAI API 키가 유효한지 확인해주세요.'
+            hint = 'BizRouter API 키가 유효한지 확인해주세요.'
         elif status == 403:
             hint = '접근이 거부되었습니다. API 키·조직의 사용 권한과 허용 IP·접속 지역을 확인해주세요.'
         elif status == 429:

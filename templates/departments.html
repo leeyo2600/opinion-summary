@@ -33,9 +33,9 @@
             </div>
           </section>
           <section class="input-column">
-            <div class="panel-heading"><h2>2. 인증정보</h2><details class="help"><summary aria-label="인증정보 도움말">?</summary><div>KURE로 업무기능이 가까운 부서 후보를 찾고, OpenAI 모델이 후보를 검토해 최대 2개를 고릅니다. 관련 부서가 없으면 “해당없음”으로 기록합니다.<br><br>KURE 계정이 원문 저장에 동의한 상태로 보이면 작업을 중단합니다. 두 서비스의 API 사용량이 각각 발생합니다.</div></details></div>
-            <label for="api-key">OpenAI API 키</label>
-            <div class="secret-field"><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="API 키를 입력해주세요" required><button class="secret-toggle" type="button" aria-controls="api-key" aria-label="OpenAI API 키 보기">보기</button></div>
+            <div class="panel-heading"><h2>2. 인증정보</h2><details class="help"><summary aria-label="인증정보 도움말">?</summary><div>KURE로 업무기능이 가까운 부서 후보를 찾고, BizRouter(GPT-6 Luna) 모델이 후보를 검토해 최대 2개를 고릅니다. 관련 부서가 없으면 “해당없음”으로 기록합니다.<br><br>KURE 계정이 원문 저장에 동의한 상태로 보이면 작업을 중단합니다. 두 서비스의 API 사용량이 각각 발생합니다.</div></details></div>
+            <label for="api-key">BizRouter API 키</label>
+            <div class="secret-field"><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="API 키를 입력해주세요" required><button class="secret-toggle" type="button" aria-controls="api-key" aria-label="BizRouter API 키 보기">보기</button></div>
             <label for="kure-key">KURE API 키</label>
             <div class="secret-field"><input id="kure-key" type="password" autocomplete="off" spellcheck="false" placeholder="API 키를 입력해주세요" required><button class="secret-toggle" type="button" aria-controls="kure-key" aria-label="KURE API 키 보기">보기</button></div>
             <p id="key-status" class="caption">기본 키가 설정되어 있습니다. 바꿔 입력한 키는 이 브라우저 탭에서만 사용합니다.</p>
@@ -43,7 +43,7 @@
         </div>
         <p id="input-error" class="notice error" role="alert" hidden></p>
         <div class="form-footer">
-          <input id="consent" type="checkbox" checked hidden><p class="caption">자료 내용은 이 웹 서버(Vercel)와 KURE, OpenAI API로 전송됩니다.</p>
+          <input id="consent" type="checkbox" checked hidden><p class="caption">자료 내용은 이 웹 서버(Vercel)와 KURE, BizRouter API로 전송됩니다.</p>
           <button id="start" class="primary" type="submit" disabled>관련부서 찾기</button>
         </div>
       </form>

@@ -211,7 +211,7 @@ def group():
 @app.post('/web/summarize')
 def summarize():
     data = body()
-    api_key = key(data, 'api_key', 'OPENAI_API_KEY', 'OpenAI API 키')
+    api_key = key(data, 'api_key', 'BIZROUTER_API_KEY', 'BizRouter API 키')
     if data.get('consent') is not True:
         raise ValueError('외부 전송 동의를 확인해주세요.')
     if not all(isinstance(data.get(name), str) for name in ('law', 'main', 'text')):
@@ -224,7 +224,7 @@ def summarize():
 @app.post('/web/department')
 def department():
     data = body()
-    api_key = key(data, 'api_key', 'OPENAI_API_KEY', 'OpenAI API 키')
+    api_key = key(data, 'api_key', 'BIZROUTER_API_KEY', 'BizRouter API 키')
     law_oc = key(data, 'law_oc', 'LAW_API_KEY', '국가법령정보 API 키')
     if data.get('consent') is not True or not isinstance(data.get('law'), str) or not strings(data.get('items')):
         raise ValueError('요약 자료 형식을 확인해주세요.')
@@ -269,7 +269,7 @@ def laws():
 @app.post('/web/recommend')
 def recommend_chunk():
     data = body()
-    api_key = key(data, 'api_key', 'OPENAI_API_KEY', 'OpenAI API 키')
+    api_key = key(data, 'api_key', 'BIZROUTER_API_KEY', 'BizRouter API 키')
     kure_key = key(data, 'kure_key', 'KURE_API_KEY', 'KURE API 키')
     if data.get('consent') is not True:
         raise ValueError('외부 전송 동의를 확인해주세요.')

@@ -14,7 +14,7 @@ class LlmConnection:
     token_field: str
 
 
-def resolve_connection(provider='openai'):
-    if provider == 'openai':
-        return LlmConnection(provider, 'OpenAI', BASE_URL, MODEL, DEPARTMENT_MODEL, 'max_completion_tokens')
-    raise ValueError('OpenAI API 키만 사용할 수 있습니다.')
+def resolve_connection(provider='bizrouter'):
+    if provider == 'bizrouter':
+        return LlmConnection(provider, 'BizRouter', BASE_URL, MODEL, DEPARTMENT_MODEL, 'max_tokens')
+    raise ValueError('BizRouter API 키만 사용할 수 있습니다.')

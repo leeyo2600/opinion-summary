@@ -71,7 +71,7 @@
   }
   function start(kind, name, work) {
     const saved = {started: Date.now(), name, xlsx: '', job: {
-      id: crypto.randomUUID(), status: 'running', connection: {provider: 'openai', label: 'OpenAI', model: 'gpt-6-luna'},
+      id: crypto.randomUUID(), status: 'running', connection: {provider: 'bizrouter', label: 'BizRouter', model: 'openai/gpt-6-luna'},
       done: 0, total: 0, message: '작업 준비 중', elapsed: 0, error: '', result: null}};
     running.set(saved.job.id, saved);
     const progress = (done, total, message) => Object.assign(saved.job, {done, total, message});

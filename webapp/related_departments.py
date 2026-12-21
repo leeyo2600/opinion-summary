@@ -1,7 +1,7 @@
 """관련부서 찾기: KURE 1차 추천(임베딩+재순위) 후 LLM이 후보 안에서 최대 2개를 확정한다.
 
 바탕화면 '관련부서찾기'의 fill_departments.py / llm_review.py 방식을 옮긴 것이다.
-내장 실행환경에 맞춰 numpy·pandas 없이 동작하고, LLM은 앱의 OpenAI 연결을 사용한다.
+내장 실행환경에 맞춰 numpy·pandas 없이 동작하고, LLM은 앱의 BizRouter 연결을 사용한다.
 """
 import csv
 import hashlib
@@ -231,7 +231,7 @@ def review(connection, key, law, top, confidence, candidates):
                'messages': [{'role': 'system', 'content': SYSTEM},
                             {'role': 'user', 'content': review_message(law, top, confidence, candidates)}],
                connection.token_field: OUTPUT}
-    response = post(url, key, payload, service='OpenAI API', attempts=4, timeout=180)
+    response = post(url, key, payload, service='BizRouter API', attempts=4, timeout=180)
     if response.status_code != 200:
         raise ValueError(http_error_message(response, url, connection.department_model, key))
     try:

@@ -22,8 +22,8 @@ CHANGE_PROMPT = PROMPT + '''
 예시: 현행 수치는 없고 개정안에 필수보직기간을 4년 이상으로 상향한다고 명시 → '- 특별사법경찰 분야 필수보직기간을 4년 이상으로 상향'
 JSON {"items":["- 개정사항"]} 형식을 유지한다.
 '''
-BASE_URL = 'https://api.openai.com/v1'
-MODEL = 'gpt-6-luna'
+BASE_URL = 'https://api.bizrouter.ai/v1'
+MODEL = 'openai/gpt-6-luna'
 DEPARTMENT_MODEL = MODEL  # Use the same Luna model for department recommendations.
 CONTEXT = 1_050_000
 OUTPUT = 8192
@@ -95,7 +95,7 @@ class ApiSummarizer:
             obj=response.json(); choice=obj['choices'][0]
             finish=choice['finish_reason']
         except (ValueError,KeyError,IndexError,TypeError):
-            raise ValueError('OpenAI Chat Completions 호환 응답이 아닙니다.') from None
+            raise ValueError('BizRouter Chat Completions 호환 응답이 아닙니다.') from None
         self.audit.append({'input_chars':len(text),'input_utf8_bytes':len(text.encode('utf-8')),
                            'finish_reason':finish,'usage':obj.get('usage'), 'retry_depth':depth})
         if finish=='length':

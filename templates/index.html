@@ -38,7 +38,7 @@
           </section>
           <section class="input-column">
             <div class="panel-heading"><h2>2. 인증정보</h2><details class="help"><summary aria-label="인증정보 도움말">?</summary><div>소관부서 추천은 모든 요약에 기본 포함됩니다. 현행 직제 시행규칙의 전체 업무분장과 주요내용을 비교합니다.<br><br>근거가 있으면 관련 부서 하나, 없으면 “없음”으로 기록합니다. API 오류로 처리하지 못하면 빈칸과 오류로 구분합니다. 요약과 부서 추천에는 각각 API 비용이 발생합니다.</div></details></div>
-            <label id="api-key-label" for="api-key">OpenAI API 키</label>
+            <label id="api-key-label" for="api-key">BizRouter API 키</label>
             <div class="secret-field">
               <input id="api-key" name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="API 키를 입력해주세요" required disabled>
               <button id="toggle-api-key" class="secret-toggle" type="button" aria-controls="api-key" aria-pressed="false" aria-label="API 키 보기">보기</button>
@@ -53,7 +53,7 @@
         </div>
         <p id="input-error" class="notice error" role="alert" hidden></p>
         <div class="form-footer">
-          <input id="consent" type="checkbox" checked hidden><p class="caption">문서 내용은 이 웹 서버(Vercel)와 OpenAI API로 전송됩니다.</p>
+          <input id="consent" type="checkbox" checked hidden><p class="caption">문서 내용은 이 웹 서버(Vercel)와 BizRouter API로 전송됩니다.</p>
           <button id="generate" class="primary" type="submit" disabled>생성</button>
         </div>
       </form>

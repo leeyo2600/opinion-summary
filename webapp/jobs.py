@@ -25,8 +25,7 @@ def document_targets(lines):
 
 
 def fallback_law(group):
-    """본문의 제목이 법령명 형식(…법, …시행령, …고시 등)이 아닌 법안(예: …기준, …총정원령)의 이름.
-    공문 제목의 「…」(첫 번째), 없으면 첨부 파일명의 「…」에서 가져온다."""
+    """본문에 법령명 줄이 없는 법안: 공문 제목의 「…」(첫 번째), 없으면 첨부 파일명의 「…」에서 가져온다."""
     letter=group.get('letter') or {}
     names=[letter.get('law','')]+[match for doc in group['documents']
                                   for match in re.findall(r'[「｢『]([^」｣』]+)[」｣』]',doc['name'])]
@@ -68,17 +67,11 @@ def build_units(group):
             unit=units.setdefault(key,{'law':law,'bill_number':number,'representative':member,'documents':[],'sections':[]})
             if doc not in unit['documents']: unit['documents'].append(doc)
             unit['sections'].extend(s['text'] for s in sections if s['law']==law)
-    # 본문 제목을 법령명으로 알아보지 못하면 공문 제목·파일명의 이름으로 한 행을 만든다.
+    # 본문 어디에도 법령명이 없으면 공문 제목·파일명의 법령명으로 한 행을 만든다.
     if not units and unresolved and fallback_law(group):
         law=fallback_law(group)
         member=next((representative(doc['lines']) for doc in unresolved if representative(doc['lines'])),'')
-        sections=[]
-        for doc in unresolved:
-            # 본문의 제목 줄(예: '전기통신사업용 무선설비의 기술기준')은 법령명 형식이 아니어서
-            # 공문 제목의 이름을 제목으로 삼아 '주요내용' 부분을 찾는다.
-            try: sections+=[s['text'] for s in find_sections(doc['lines'],default_title=law) if s['law']==law]
-            except ReviewRequired: pass
-        units[(law,'')]={'law':law,'bill_number':'','representative':member,'documents':unresolved,'sections':sections}
+        units[(law,'')]={'law':law,'bill_number':'','representative':member,'documents':unresolved,'sections':[]}
         unresolved=[]
     # Title-free annexes can join only an unambiguous unit; do not guess among bills.
     warnings=[]
@@ -86,11 +79,7 @@ def build_units(group):
         candidates=[u for u in units.values() if re.sub(r'\s+','',u['law']) in re.sub(r'\s+','',doc['name'])]
         if len(candidates)!=1 and len(units)==1: candidates=list(units.values())
         if len(candidates)==1:
-            unit=candidates[0]
-            unit['documents'].append(doc)
-            # 제목 줄을 못 알아본 첨부(예: '기준판매비율 고시개정 행정예고')도 주요내용은 반영한다.
-            try: unit['sections']+=[s['text'] for s in find_sections(doc['lines'],default_title=unit['law']) if s['law']==unit['law']]
-            except ReviewRequired: pass
+            candidates[0]['documents'].append(doc)
         else: warnings.append({'file':doc['source'],'error':'첨부자료의 대상 법령 연결 확인 필요: 요약에서 제외했습니다.'})
     if not units: raise ReviewRequired('첨부 법안에서 법령명을 확정하지 못했습니다.')
     return list(units.values()),warnings

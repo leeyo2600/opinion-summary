@@ -60,8 +60,7 @@ TITLE=re.compile(TITLE.pattern.replace('규정|조례|규칙', '규정|조례|�
 TITLE=re.compile(TITLE.pattern.replace('시행령|','시행령|시험령|'))
 TITLE=re.compile(r'^\s*(?:[□■○●◆◇▶]|\d+[.)])?\s*[「『]?(?P<law>[^「」『』:：*\n]{2,100}?(?:법률|법|시행령|시험령|시행규칙|규정|조례|규칙|지침|고시))[」』]?\s*(?:(?:일부|전부)?\s*(?:개정|제정)(?:법률|령|규칙|예규|고시|훈령)?\s*\(?안\)?|안)?\s*(?:입법예고|행정예고)?\s*$')
 
-def find_sections(lines,default_title=''):
-    """default_title: 공문 제목에서 확인한 이름. '…기준'처럼 법령명 형식이 아닌 제목의 문서에 쓴다."""
+def find_sections(lines):
     lines=join_split_titles(lines)
     lines=[x.replace('｢','「').replace('｣','」').replace('재입법예고','입법예고') for x in lines]
     result=[]
@@ -90,7 +89,6 @@ def find_sections(lines,default_title=''):
             if re.match(r'^\s*[-*가-하][ .)]',candidate): continue
             tm=TITLE.fullmatch(candidate)
             if tm: title=tm.group(1).strip(); break
-        title=title or default_title
         if not title: raise ReviewRequired('주요내용은 찾았으나 법령명을 확정하지 못했습니다. 추출 원문을 확인하세요.')
         result.append({'law':title,'text':'\n'.join(body),'heading_line':start+1,'boundary':boundary})
     if not result: raise ReviewRequired('주요내용 제목/본문을 찾지 못했습니다. 전체 문서는 요약하지 않았습니다.')

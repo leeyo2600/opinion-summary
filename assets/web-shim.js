@@ -1,10 +1,10 @@
 'use strict';
-/* PC용 화면(html.js, departments.js)을 고치지 않고 웹에서 쓰기 위한 연결 계층.
+/* PC용 화면(html.js)을 고치지 않고 웹에서 쓰기 위한 연결 계층.
    PC 서버의 작업 API(/api/...)를 브라우저 안에서 대신 처리하고, 실제 계산은 /web/...에 나눠 요청한다. */
 (() => {
   const realFetch = window.fetch.bind(window);
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
-  const DEFAULT = '(기본 키 사용)', MAX = 4_000_000;
+  const MAX = 4_000_000;
   const running = new Map();
   const memory = new Map();  // 저장 공간이 부족해도 현재 화면에서는 계속 쓸 수 있다.
   const store = {
@@ -21,7 +21,6 @@
     },
   };
   const reply = (data, status = 200) => new Response(JSON.stringify(data), {status, headers: {'Content-Type': 'application/json'}});
-  const userKey = (value) => (value === DEFAULT ? '' : value || '');
 
   async function call(url, payload) {
     const headers = {'X-CSRF-Token': csrf};
@@ -81,7 +80,7 @@
         const blob = await work(progress, result);
         if (blob) saved.xlsx = await toBase64(blob);
       } catch (error) {
-        result.issues.push({file: kind === 'summary' ? '입력 묶음' : '관련부서 찾기', error: error.message});
+        result.issues.push({file: '입력 묶음', error: error.message});
       }
       Object.assign(saved.job, {status: 'complete', result, elapsed: (Date.now() - saved.started) / 1000});
       store.set(kind, saved);
@@ -94,7 +93,7 @@
   document.addEventListener('click', (event) => {
     const link = event.target.closest?.('#download');
     if (!link) return;
-    for (const saved of [...running.values(), store.get('summary'), store.get('departments')]) {
+    for (const saved of [...running.values(), store.get('summary')]) {
       if (saved && urls.get(saved.job.id) === link.href) link.download = saved.name;
     }
   }, true);
@@ -264,7 +263,7 @@
           const text = unit.documents.map((number) => `첨부문서: ${docs[number].name}\n${docs[number].doc.lines.join('\n')}`).join('\n\n');
           const {items} = await callJson('/web/summarize', {...keys, law: unit.law, main: unit.main, text});
           let department = '';
-          try { ({department} = await callJson('/web/department', {...keys, law: unit.law, items})); }
+          try { ({department} = await callJson('/web/department', {...keys, law: unit.law, agency: group.agency, items})); }
           catch (error) { issues.push({file: unit.label, error: error.message}); }
           pending.push([unit.label, items.map((item) => `- ${item}`).join('\n'), group.agency, group.deadline, department]);
         }
@@ -276,76 +275,13 @@
     return result.rows.length ? (await call('/web/summary-export', {rows: result.rows})).blob() : null;
   }
 
-  /* ---- 관련부서 찾기 ---- */
-  async function findDepartments(prepared, workbook, table, keys, progress, result) {
-    const {laws, chunk} = prepared, results = [];
-    result.total = laws.length;
-    try {
-      for (let from = 0; from < laws.length; from += chunk) {
-        progress(from, laws.length, from ? laws[from]['법령명'] : `부서 ${prepared.department_count}개 업무기능 분석 중`);
-        const {results: part} = await callJson('/web/recommend', {...keys, departments: table, laws: laws.slice(from, from + chunk)});
-        for (const entry of part) {
-          const law = laws.find((item) => item.row === entry.row);
-          results.push({row: entry.row, values: entry.values});
-          result.rows.push([law['법령명'], ...entry.values]);
-          if (entry.error) result.issues.push({file: `${entry.row}행 ${law['법령명']}`, error: entry.error});
-          else result.success++;
-        }
-      }
-    } catch (error) {
-      if (!results.length) throw error;
-      result.issues.push({file: '관련부서 찾기', error: `${laws.length}건 중 ${results.length}건까지 처리하고 중단했습니다. ${error.message}`});
-    }
-    const data = new FormData();
-    data.append('workbook', workbook);
-    data.append('results', JSON.stringify(results));
-    return (await call('/web/departments-export', data)).blob();
-  }
-  async function submitDepartments(form) {
-    const summary = store.get('summary'), table = form.get('departments');
-    const workbook = form.get('use_summary') ? toFile(summary.xlsx, summary.name) : form.get('workbook');
-    if (!/\.xlsx$/i.test(workbook.name)) return reply({error: '법령 요약 엑셀(.xlsx) 파일을 선택해주세요.'}, 400);
-    let text = store.get('table')?.text || '';
-    if (table) {
-      const bytes = await table.arrayBuffer();
-      try { text = new TextDecoder('utf-8', {fatal: true}).decode(bytes); }
-      catch (_) { text = new TextDecoder('euc-kr').decode(bytes); }
-    }
-    const csv = new Blob([text]);
-    if (workbook.size + csv.size > MAX) return reply({error: '파일 용량을 4MB 이하로 줄여주세요.'}, 400);
-    const data = new FormData();
-    data.append('workbook', workbook);
-    if (text) data.append('departments', csv, 'departments.csv');
-    let prepared;
-    try { prepared = await callJson('/web/laws', data); } catch (error) { return reply({error: error.message}, 400); }
-    if (table) store.set('table', {text, count: prepared.department_count});
-    const typed = {api_key: userKey(form.get('api_key')), kure_key: userKey(form.get('kure_key'))};
-    store.set('keys', {...store.get('keys'), ...typed});
-    const name = form.get('use_summary') ? '관련부서_찾기결과.xlsx' : `${workbook.name.replace(/\.xlsx$/i, '')}_관련부서.xlsx`;
-    return start('departments', name, (progress, result) => findDepartments(prepared, workbook, text, {...typed, consent: true}, progress, result));
-  }
-
   window.fetch = async (url, options = {}) => {
     const path = new URL(url, location.href).pathname, post = options.method === 'POST';
-    const saved = store.get('keys') || {};
     if (path === '/api/state') return reply({job: snapshot(store.get('summary'))});
-    if (path === '/api/credentials' && !post) return reply({api_key: saved.api_key || DEFAULT, law_oc: saved.law_oc || DEFAULT});
-    if (path === '/api/credentials') {
-      const typed = JSON.parse(options.body);
-      store.set('keys', {...saved, api_key: userKey(typed.api_key), law_oc: userKey(typed.law_oc)});
-      return reply({saved: true});
-    }
     if (path === '/api/jobs' && post) {
-      const form = options.body, keys = {api_key: userKey(form.get('api_key')), law_oc: userKey(form.get('law_oc')), consent: true};
+      const form = options.body, keys = {consent: true};
       return start('summary', '법령_주요내용_요약.xlsx', (progress, result) => summarize(form.getAll('files'), keys, progress, result));
     }
-    if (path === '/api/departments/state') {
-      const summary = store.get('summary');
-      return reply({api_key: saved.api_key || DEFAULT, kure_key: saved.kure_key || DEFAULT, warning: '',
-        department_count: store.get('table')?.count || 131, summary_rows: summary?.xlsx ? summary.job.result.rows.length : 0,
-        job: snapshot(store.get('departments'))});
-    }
-    if (path === '/api/departments/jobs') return submitDepartments(options.body);
     const id = path.match(/^\/api\/jobs\/([^/]+)$/)?.[1];
     if (id) return running.has(id) ? reply({job: snapshot(running.get(id))}) : reply({error: '작업을 찾을 수 없습니다. 화면을 새로고침해주세요.'}, 404);
     return realFetch(url, options);

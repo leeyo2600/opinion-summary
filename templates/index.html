@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="site-header">
-  <div class="brand"><span class="agency-logo"><img src="/assets/mois-logo.jpg" alt="행정안전부" width="942" height="228"></span><strong>의견조회 요약 도우미</strong><nav class="site-nav" aria-label="기능 선택"><a href="/" aria-current="page">법령 요약</a><a href="/departments">관련부서 찾기</a></nav></div>
+  <div class="brand"><span class="agency-logo"><img src="/assets/mois-logo.jpg" alt="행정안전부" width="942" height="228"></span><strong>의견조회 요약 도우미</strong></div>
 </header>
 <div class="shell">
   <nav class="steps" aria-label="진행 단계">
@@ -24,9 +24,9 @@
     <section id="input-page" aria-labelledby="input-title">
       <h1 id="input-title" tabindex="-1">의견조회 자료 등록</h1>
       <form id="upload-form">
-        <div class="input-grid">
+        <div class="input-grid single">
           <section class="input-column">
-            <div class="panel-heading"><h2>1. 문서 선택</h2><details class="help"><summary aria-label="문서 선택 도움말">?</summary><div>요청공문 PDF와 첨부 법안 HWP/HWPX를 같은 폴더에 넣은 ZIP을 권장합니다. 여러 ZIP을 하나로 압축한 통합 ZIP도 지원합니다. 폴더 구조를 유지하세요.<br><br>공문이 없으면 소관기관·제출기한은 빈칸입니다. PDF는 텍스트 기반 공문·예고 보조자료만 지원하며, 스캔 PDF·암호·DRM 문서는 지원하지 않습니다.<br><br>전체 업로드 100MB 이하, 압축 해제 누적 250MB 이하입니다. 빈 검토양식은 제외합니다.</div></details></div>
+            <div class="panel-heading"><h2>문서 선택</h2><details class="help"><summary aria-label="문서 선택 도움말">?</summary><div>요청공문 PDF와 첨부 법안 HWP/HWPX를 같은 폴더에 넣은 ZIP을 권장합니다. 여러 ZIP을 하나로 압축한 통합 ZIP도 지원합니다. 폴더 구조를 유지하세요.<br><br>공문이 없으면 소관기관·제출기한은 빈칸입니다. PDF는 텍스트 기반 공문·예고 보조자료만 지원하며, 스캔 PDF·암호·DRM 문서는 지원하지 않습니다.<br><br>전체 업로드 100MB 이하, 압축 해제 누적 250MB 이하입니다. 빈 검토양식은 제외합니다.</div></details></div>
             <label for="files">의견조회 ZIP 또는 문서</label>
             <div id="dropzone" class="dropzone">
               <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 22V5m0 0-6 6m6-6 6 6M6 22v5h20v-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -36,24 +36,10 @@
             <p id="file-count" class="caption">전체 파일 100MB 이하</p>
             <ul id="file-list" class="file-list" aria-label="선택한 파일"></ul>
           </section>
-          <section class="input-column">
-            <div class="panel-heading"><h2>2. 인증정보</h2><details class="help"><summary aria-label="인증정보 도움말">?</summary><div>소관부서 추천은 모든 요약에 기본 포함됩니다. 현행 직제 시행규칙의 전체 업무분장과 주요내용을 비교합니다.<br><br>근거가 있으면 관련 부서 하나, 없으면 “없음”으로 기록합니다. API 오류로 처리하지 못하면 빈칸과 오류로 구분합니다. 요약과 부서 추천에는 각각 API 비용이 발생합니다.</div></details></div>
-            <label id="api-key-label" for="api-key">BizRouter API 키</label>
-            <div class="secret-field">
-              <input id="api-key" name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="API 키를 입력해주세요" required disabled>
-              <button id="toggle-api-key" class="secret-toggle" type="button" aria-controls="api-key" aria-pressed="false" aria-label="API 키 보기">보기</button>
-            </div>
-            <label for="law-oc">국가법령정보 API 키</label>
-            <div class="secret-field">
-              <input id="law-oc" name="law_oc" type="password" autocomplete="off" spellcheck="false" placeholder="API 키를 입력해주세요" required disabled>
-              <button id="toggle-law-oc" class="secret-toggle" type="button" aria-controls="law-oc" aria-pressed="false" aria-label="국가법령정보 API 키 보기">보기</button>
-            </div>
-            <p id="credentials-status" class="caption" role="status">저장된 API 키를 불러오는 중입니다.</p>
-          </section>
         </div>
         <p id="input-error" class="notice error" role="alert" hidden></p>
         <div class="form-footer">
-          <input id="consent" type="checkbox" checked hidden><p class="caption">문서 내용은 이 웹 서버(Vercel)와 BizRouter API로 전송됩니다.</p>
+          <input id="consent" type="checkbox" checked hidden><p class="caption">소관부서 추천은 요약에 자동 포함됩니다. 문서 내용은 이 웹 서버(Vercel)와 BizRouter, KURE API로 전송됩니다.</p>
           <button id="generate" class="primary" type="submit" disabled>생성</button>
         </div>
       </form>
@@ -78,7 +64,6 @@
         <div class="metrics panel"><div>요약 대상<strong id="total-count"></strong></div><div>요약 완료<strong id="success-count"></strong></div><div>확인 필요<strong id="issues-count"></strong></div></div>
         <p id="ignored" class="caption" hidden></p><p id="partial" class="notice warning" hidden>일부 항목을 처리하지 못했습니다. 아래 확인사항을 확인해주세요.</p>
         <a id="download" class="primary" href="#" hidden>엑셀 내려받기 (.xlsx)</a>
-        <a id="find-departments" class="secondary" href="/departments?new=1">이 결과로 관련부서 찾기</a>
         <p id="compare-note" class="caption">활용 전 원문과 대조하여 요약 내용을 확인해주세요.</p>
         <details id="preview" class="accordion"><summary>요약 미리보기</summary><div class="table-scroll"><table><caption class="sr-only">법령 주요내용 요약 결과</caption><thead><tr><th>법령명</th><th>주요내용</th><th>소관기관</th><th>제출기한</th><th>비고(소관부서)</th></tr></thead><tbody id="result-rows"></tbody></table></div></details>
         <p id="department-status" class="notice"></p>

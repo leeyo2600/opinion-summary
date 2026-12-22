@@ -1,7 +1,7 @@
 """law_summary 웹판(Vercel). 화면은 PC용과 같은 파일을 쓰고, 암호를 통과해야 접근할 수 있다.
 
 서버에 작업 상태를 두지 않는다. 브라우저(web-shim.js)가 문서·법령을 하나씩 보내고 결과를 모은다.
-문서와 사용자가 입력한 키는 요청 처리에만 쓰고 저장하거나 기록하지 않는다.
+문서는 요청 처리에만 쓰고 저장하거나 기록하지 않는다. API 키는 Vercel 환경변수에서만 읽는다.
 """
 from io import BytesIO
 from pathlib import Path
@@ -20,13 +20,11 @@ from flask import Flask, jsonify, redirect, render_template, request, send_file,
 
 from lawtool import write_excel
 from webapp.api import CONTEXT, OUTPUT, SSL_CONTEXT, ApiSummarizer
-from webapp.departments import fetch_duties
 from webapp.display import deadline_label, organization_label, package_number, unit_labels
-from webapp.gpt_departments import GptDepartmentMatcher
 from webapp.jobs import build_units
 from webapp.llm_connection import resolve_connection
 from webapp.packages import UNSUPPORTED_PDF, document_order, group_documents, read_document
-from webapp.related_departments import Kure, parse_departments, read_laws, recommend, write_columns
+from webapp.related_departments import NONE, Kure, parse_departments, recommend
 
 try:  # Vercel에는 Java가 없어 패키지로 설치한 실행환경을 쓴다.
     from jdk4py import JAVA_HOME
@@ -40,12 +38,11 @@ SECRET = os.environ.get('SESSION_SECRET', '')
 if not PASSWORD or len(SECRET) < 32:
     raise RuntimeError('ACCESS_PASSWORD and SESSION_SECRET must be set')
 ROOT = Path(__file__).resolve().parent
-DEPARTMENTS = (ROOT / 'data' / 'departments.csv').read_bytes()
+DEPARTMENTS = parse_departments((ROOT / 'data' / 'departments.csv').read_bytes())
 CONFIG = {'converter_jar': 'tools/converter/target/hwp-converter.jar'}
 CHUNK = 5
 JSON_LIMIT = 60 * 1024 * 1024
 DOCUMENT_LIMIT = 100 * 1024 * 1024  # PC용 업로드 한도와 같다.
-DUTIES = {}  # 공개 법령인 직제 업무분장만 잠시 재사용한다.
 # 암호를 바꾸면 이전 로그인이 모두 무효가 된다.
 ACCESS = hmac.new(SECRET.encode(), PASSWORD.encode(), hashlib.sha256).hexdigest()
 
@@ -112,11 +109,6 @@ def index():
     return render_template('index.html', csrf=session['csrf'])
 
 
-@app.get('/departments')
-def departments_page():
-    return render_template('departments.html', csrf=session['csrf'])
-
-
 def unpacked(data, limit):
     """gzip을 크기 제한 안에서 푼다."""
     with gzip.GzipFile(fileobj=BytesIO(data)) as stream:
@@ -137,12 +129,11 @@ def body():
         raise ValueError('요청 형식을 확인해주세요.') from None
 
 
-def key(data, name, env, label):
-    """입력한 키가 없으면 서버의 기본 키를 쓴다. 값은 응답에 내보내지 않는다."""
-    value = data.get(name)
-    value = (value if isinstance(value, str) else '').strip() or os.environ.get(env, '').strip()
+def key(env, label):
+    """API 키는 Vercel 환경변수에서만 읽는다. 값은 응답에 내보내지 않는다."""
+    value = os.environ.get(env, '').strip()
     if not value or len(value) > 4096 or any(ord(char) < 33 or ord(char) > 126 for char in value):
-        raise ValueError(f'{label}를 공백 없이 입력해주세요.')
+        raise ValueError(f'서버에 {label}가 설정되지 않았습니다. 관리자에게 문의해주세요.')
     return value
 
 
@@ -211,7 +202,7 @@ def group():
 @app.post('/web/summarize')
 def summarize():
     data = body()
-    api_key = key(data, 'api_key', 'BIZROUTER_API_KEY', 'BizRouter API 키')
+    api_key = key('BIZROUTER_API_KEY', 'BizRouter API 키')
     if data.get('consent') is not True:
         raise ValueError('외부 전송 동의를 확인해주세요.')
     if not all(isinstance(data.get(name), str) for name in ('law', 'main', 'text')):
@@ -223,17 +214,21 @@ def summarize():
 
 @app.post('/web/department')
 def department():
+    """소관부서 추천: KURE 1차 추천(임베딩+재순위) 후 LLM이 후보 안에서 최대 2개를 확정한다."""
     data = body()
-    api_key = key(data, 'api_key', 'BIZROUTER_API_KEY', 'BizRouter API 키')
-    law_oc = key(data, 'law_oc', 'LAW_API_KEY', '국가법령정보 API 키')
-    if data.get('consent') is not True or not isinstance(data.get('law'), str) or not strings(data.get('items')):
+    api_key = key('BIZROUTER_API_KEY', 'BizRouter API 키')
+    kure_key = key('KURE_API_KEY', 'KURE API 키')
+    if (data.get('consent') is not True or not all(isinstance(data.get(name), str) for name in ('law', 'agency'))
+            or not strings(data.get('items'))):
         raise ValueError('요약 자료 형식을 확인해주세요.')
-    connection = resolve_connection()
-    engine = ApiSummarizer(connection.base_url, api_key, connection.department_model, CONTEXT, OUTPUT, connection.token_field)
-    if time.time() - DUTIES.get('time', 0) > 3600 or DUTIES.get('oc') != law_oc:
-        DUTIES.update(data=fetch_duties(law_oc), oc=law_oc, time=time.time())
-    matcher = GptDepartmentMatcher(law_oc, engine, law_data=DUTIES['data'])
-    return jsonify(department=matcher.match(data['law'], data['items'])[0])
+    if not data['items']:
+        raise ValueError('부서 추천에 사용할 주요내용이 없습니다.')
+    law = {'row': 0, '법령명': data['law'], '소관기관': data['agency'],
+           '주요내용': '\n'.join(f'- {item}' for item in data['items'])}
+    _, values, error = next(recommend([law], DEPARTMENTS, Kure(kure_key), api_key, resolve_connection()))
+    if error:
+        raise ValueError(error)
+    return jsonify(department=values[0] or NONE)
 
 
 def excel(stream):
@@ -249,52 +244,4 @@ def summary_export():
         raise ValueError('결과 형식을 확인해주세요.')
     stream = BytesIO()
     write_excel(rows, stream, headers=['법령명', '주요내용', '소관기관', '제출기한', '비고(소관부서)'])
-    return excel(stream)
-
-
-def workbook_upload():
-    upload = request.files.get('workbook')
-    if not upload:
-        raise ValueError('법령 요약 엑셀(.xlsx) 파일을 선택해주세요.')
-    return read_laws(upload.read())
-
-
-@app.post('/web/laws')
-def laws():
-    table = request.files.get('departments')
-    count = len(parse_departments(table.read() if table else DEPARTMENTS))
-    return jsonify(laws=workbook_upload()[2], chunk=CHUNK, department_count=count)
-
-
-@app.post('/web/recommend')
-def recommend_chunk():
-    data = body()
-    api_key = key(data, 'api_key', 'BIZROUTER_API_KEY', 'BizRouter API 키')
-    kure_key = key(data, 'kure_key', 'KURE_API_KEY', 'KURE API 키')
-    if data.get('consent') is not True:
-        raise ValueError('외부 전송 동의를 확인해주세요.')
-    items, table = data.get('laws'), data.get('departments')
-    if (not isinstance(items, list) or not 1 <= len(items) <= CHUNK or not all(
-            isinstance(law, dict) and type(law.get('row')) is int
-            and all(isinstance(law.get(name), str) for name in ('법령명', '소관기관', '주요내용')) for law in items)):
-        raise ValueError('법령 자료 형식을 확인해주세요.')
-    departments = parse_departments(table.encode() if isinstance(table, str) and table else DEPARTMENTS)
-    return jsonify(results=[{'row': law['row'], 'values': values, 'error': error} for law, values, error in
-                            recommend(items, departments, Kure(kure_key), api_key, resolve_connection())])
-
-
-@app.post('/web/departments-export')
-def departments_export():
-    book, sheet, items = workbook_upload()
-    try:
-        results = {entry['row']: entry['values'] for entry in json.loads(request.form.get('results', ''))}
-        valid = results and set(results) <= {law['row'] for law in items} and all(
-            strings(values) and len(values) == 5 for values in results.values())
-    except (KeyError, TypeError, json.JSONDecodeError):
-        valid = False
-    if not valid:
-        raise ValueError('결과 형식을 확인해주세요.')
-    write_columns(sheet, results)
-    stream = BytesIO()
-    book.save(stream)
     return excel(stream)

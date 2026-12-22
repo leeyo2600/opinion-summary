@@ -31,6 +31,10 @@ OUTPUT = 8192
 # certificate-chain and hostname verification.
 SSL_CONTEXT = ssl.create_default_context()
 
+class FormatError(Exception):
+    """요약 응답이 약속한 JSON 형식이 아님."""
+
+
 class ApiSummarizer:
     def __init__(self, base_url, key, model, context, output, token_field='max_tokens'):
         url=urlparse(base_url)
@@ -54,6 +58,16 @@ class ApiSummarizer:
         return list(dict.fromkeys(self._request(source,prompt)))
 
     def _request(self,text,prompt):
+        # 모델이 가끔 JSON이 아닌 답을 내므로 형식 오류일 때만 한 번 다시 묻는다.
+        try:
+            return self._request_once(text,prompt)
+        except FormatError:
+            try:
+                return self._request_once(text,prompt)
+            except FormatError:
+                raise ValueError('요약 JSON 형식 오류. 결과를 저장하지 않았습니다.') from None
+
+    def _request_once(self,text,prompt):
         payload={'model':self.model,'messages':[{'role':'system','content':prompt},
                  {'role':'user','content':'<자료>\n'+text+'\n</자료>'}],self.token_field:self.output}
         # The router prefixes the same model ID with its upstream provider.
@@ -84,10 +98,12 @@ class ApiSummarizer:
         try:
             raw=choice['message']['content'].strip()
             raw=re.sub(r'^```(?:json)?\s*|\s*```$','',raw)
+            if not raw.startswith('{'):  # 앞뒤에 설명이 붙은 경우 JSON 부분만 읽는다.
+                raw=raw[raw.index('{'):raw.rindex('}')+1]
             values=json.loads(raw)['items']
-            if not isinstance(values,list) or not all(isinstance(x,str) and x.strip() for x in values): raise ValueError()
+            if not isinstance(values,list) or not all(isinstance(x,str) for x in values): raise ValueError()
         except (ValueError,KeyError,TypeError,AttributeError):
-            raise ValueError('요약 JSON 형식 오류. 결과를 저장하지 않았습니다.') from None
+            raise FormatError() from None
         if not values:
             raise ValueError('확인 가능한 제·개정사항이 없습니다. 원문 검토가 필요합니다.')
         cleaned=[]

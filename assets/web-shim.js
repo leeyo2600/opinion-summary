@@ -234,8 +234,10 @@
       if (/양식|서식/.test(doc.name) && /검토|의견/.test(doc.name)) { result.ignored_count++; continue; }
       progress(0, 0, `문서 읽는 중 (${index + 1} / ${found.length}) · ${doc.name}`);
       let read;
-      const packed = doc.blob.size > MAX, blob = packed ? await pack(doc.name, doc.blob) : doc.blob;
-      if (blob.size > MAX) read = {issue: '그림을 빼고 압축해도 4MB가 넘어 웹에서 처리할 수 없습니다. 이 파일은 PC용 프로그램으로 처리해주세요.'};
+      const head = new TextDecoder('latin1').decode(await doc.blob.slice(0, 128).arrayBuffer());
+      const packed = doc.blob.size > MAX, blob = packed && !head.includes('DRM') ? await pack(doc.name, doc.blob) : doc.blob;
+      if (head.includes('DRM')) read = {issue: 'DRM 보호 문서입니다. 보호 해제된 원문이 필요하며 이 파일은 건너뜁니다.'};
+      else if (blob.size > MAX) read = {issue: '그림을 빼고 압축해도 4MB가 넘어 웹에서 처리할 수 없습니다. 이 파일은 PC용 프로그램으로 처리해주세요.'};
       else {
         const data = new FormData();
         data.append('file', blob, 'document');

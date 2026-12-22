@@ -24,6 +24,19 @@ def document_targets(lines):
         return titles
 
 
+def fallback_law(group):
+    """본문에 법령명 줄이 없는 법안: 공문 제목의 「…」(첫 번째), 없으면 첨부 파일명의 「…」에서 가져온다."""
+    letter=group.get('letter') or {}
+    names=[letter.get('law','')]+[match for doc in group['documents']
+                                  for match in re.findall(r'[「｢『]([^」｣』]+)[」｣』]',doc['name'])]
+    for name in names:
+        name=re.sub(r'\s+',' ',name or '').strip()
+        name=re.sub(r'\s*\(안\)$','',name)
+        name=re.sub(r'\s*(?:(?:일부|전부)\s*)?(?:개정|제정|폐지)\s*(?:법률|령|규칙|고시|훈령|예규)?\s*\(?안\)?$','',name).strip()
+        if len(name)>=2: return name
+    return ''
+
+
 def build_units(group):
     """One row per law and distinct parliamentary bill; keep its source lineage."""
     units={}; unresolved=[]
@@ -54,6 +67,12 @@ def build_units(group):
             unit=units.setdefault(key,{'law':law,'bill_number':number,'representative':member,'documents':[],'sections':[]})
             if doc not in unit['documents']: unit['documents'].append(doc)
             unit['sections'].extend(s['text'] for s in sections if s['law']==law)
+    # 본문 어디에도 법령명이 없으면 공문 제목·파일명의 법령명으로 한 행을 만든다.
+    if not units and unresolved and fallback_law(group):
+        law=fallback_law(group)
+        member=next((representative(doc['lines']) for doc in unresolved if representative(doc['lines'])),'')
+        units[(law,'')]={'law':law,'bill_number':'','representative':member,'documents':unresolved,'sections':[]}
+        unresolved=[]
     # Title-free annexes can join only an unambiguous unit; do not guess among bills.
     warnings=[]
     for doc in unresolved:

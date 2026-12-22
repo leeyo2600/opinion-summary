@@ -80,20 +80,28 @@ def metadata(text):
 def read_document(doc,index,folder,cfg):
     """Read one document in place and return its kind: letter, bill or unsupported."""
     suffix=Path(doc['name']).suffix.lower()
+    if b'DRM' in doc['data'][:128]:
+        raise ReviewRequired('DRM 보호 문서입니다. 보호 해제된 원문이 필요하며 이 파일은 건너뜁니다.')
     if suffix=='.pdf':
-        if b'DRM' in doc['data'][:128]:
-            raise ReviewRequired('DRM 보호 PDF입니다. 보호 해제된 원문이 필요하며 이 파일은 건너뜁니다.')
         reader=PdfReader(io.BytesIO(doc['data']))
         text='\n'.join(page.extract_text() or '' for page in reader.pages)
         if not text.strip(): raise ReviewRequired('이미지 PDF는 OCR 필요')
         if '수신' in text and '제목' in text and '시행' in text:
             doc.update(metadata(text)); doc['text']=text
             return 'letter'
+        lines=[line.strip() for line in text.splitlines() if line.strip()]
+        # 국회 의안원문 PDF(제안이유 및 주요내용, 대표발의)는 법안 본문으로 읽는다.
+        if re.search(r'제안\s*이유\s*및\s*주요\s*내용|의원\s*대표\s*발의|의\s*안\s*번\s*호','\n'.join(lines[:40])):
+            doc['lines']=lines
+            return 'bill'
         if re.search(r'입법\s*예고|행정\s*예고',text):
-            doc['lines']=[line.strip() for line in text.splitlines() if line.strip()]
+            doc['lines']=lines
             doc['role']='support'
             return 'bill'
         return 'unsupported'
+    # 확장자와 실제 형식이 다른 파일(예: 이름은 .hwpx인데 구형 HWP)은 파일 내용으로 판단한다.
+    if doc['data'][:4]==b'\xd0\xcf\x11\xe0': suffix='.hwp'
+    elif doc['data'][:2]==b'PK': suffix='.hwpx'
     path=Path(folder)/f'source_{index}{suffix}'; path.write_bytes(doc['data'])
     target=convert_hwp(path,folder,cfg) if suffix=='.hwp' else path
     doc['lines']=read_hwpx(target)

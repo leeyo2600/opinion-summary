@@ -85,10 +85,10 @@ function renderResult() {
     row.forEach((value) => { const td = document.createElement('td'); td.textContent = value; tr.append(td); });
     $('result-rows').append(tr);
   });
-  const blanks = rows.filter((row) => !(row[4] || '').trim()).length;
+  const blanks = rows.filter((row) => !(row[5] || '').trim()).length;
   $('department-status').hidden = !rows.length;
   $('department-status').className = `notice ${blanks ? 'warning' : 'success'}`;
-  $('department-status').textContent = blanks ? `비고 미완료 ${blanks}행 · 빈칸은 “관련 부서 없음” 판정이 아닙니다.` : `비고 ${rows.length}행 처리 완료 · 부서명 또는 “해당없음”을 확인하세요.`;
+  $('department-status').textContent = blanks ? `비고 미완료 ${blanks}행 · 빈칸은 “관련 부서 없음” 판정이 아닙니다.` : `비고 ${rows.length}행 처리 완료 · 부서명 또는 “없음”을 확인하세요.`;
   $('issues').hidden = !issues.length;
   $('issue-list').replaceChildren();
   issues.forEach((issue) => { const li = document.createElement('li'), name = document.createElement('strong'), message = document.createElement('p'); name.textContent = issue.file; message.textContent = issue.error; li.append(name, message); $('issue-list').append(li); });

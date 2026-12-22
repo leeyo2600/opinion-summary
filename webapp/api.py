@@ -31,19 +31,6 @@ OUTPUT = 8192
 # certificate-chain and hostname verification.
 SSL_CONTEXT = ssl.create_default_context()
 
-def split_text(text, budget):
-    # UTF-8 bytes are a conservative proxy, NOT the provider's exact tokenizer.
-    if budget < 64: raise ValueError('컨텍스트 여유가 너무 작습니다.')
-    chunks=[]; current=''; size=0
-    for char in text:
-        char_size=len(char.encode('utf-8'))
-        if size+char_size>budget:
-            chunks.append(current); current=''; size=0
-        current+=char
-        size+=char_size
-    if current: chunks.append(current)
-    return chunks
-
 class ApiSummarizer:
     def __init__(self, base_url, key, model, context, output, token_field='max_tokens'):
         url=urlparse(base_url)
@@ -53,14 +40,9 @@ class ApiSummarizer:
         if token_field not in {'max_tokens','max_completion_tokens'}: raise ValueError('출력 옵션 오류')
         self.url=base_url.rstrip('/')+'/chat/completions'
         self.key=key; self.model=model.strip(); self.context=context; self.output=output
-        self.token_field=token_field; self.audit=[]
+        self.token_field=token_field
         self.budget=context-output-len(PROMPT.encode('utf-8'))-512
         if self.budget<256: raise ValueError('입력 컨텍스트가 부족합니다. 전체 한도 또는 출력 한도를 조정하세요.')
-
-    def summarize(self,text):
-        items=[]
-        for part in split_text(text,self.budget): items.extend(self._request(part,0))
-        return list(dict.fromkeys(items))
 
     def summarize_document(self,text,law,main_content=''):
         # Keep the entire document together so reasons and operative text can be compared.
@@ -69,9 +51,9 @@ class ApiSummarizer:
         budget=self.budget-len(prompt.encode('utf-8'))+len(PROMPT.encode('utf-8'))
         if len(source.encode('utf-8'))>budget:
             raise ValueError('문서 전체가 입력 한도를 초과했습니다. 원문을 자르지 않았으며 검토가 필요합니다.')
-        return list(dict.fromkeys(self._request(source,0,whole_document=True,prompt=prompt)))
+        return list(dict.fromkeys(self._request(source,prompt)))
 
-    def _request(self,text,depth,whole_document=False,prompt=PROMPT):
+    def _request(self,text,prompt):
         payload={'model':self.model,'messages':[{'role':'system','content':prompt},
                  {'role':'user','content':'<자료>\n'+text+'\n</자료>'}],self.token_field:self.output}
         # The router prefixes the same model ID with its upstream provider.
@@ -96,14 +78,8 @@ class ApiSummarizer:
             finish=choice['finish_reason']
         except (ValueError,KeyError,IndexError,TypeError):
             raise ValueError('BizRouter Chat Completions 호환 응답이 아닙니다.') from None
-        self.audit.append({'input_chars':len(text),'input_utf8_bytes':len(text.encode('utf-8')),
-                           'finish_reason':finish,'usage':obj.get('usage'), 'retry_depth':depth})
         if finish=='length':
-            if whole_document:
-                raise ValueError('문서 전체 요약 응답이 잘렸습니다. 출력 한도 조정이 필요하며 불완전한 결과는 저장하지 않았습니다.')
-            if depth>=4 or len(text)<100: raise ValueError('응답 잘림: 출력 토큰 한도를 늘리세요. 불완전한 요약은 저장하지 않았습니다.')
-            mid=len(text)//2
-            return self._request(text[:mid],depth+1)+self._request(text[mid:],depth+1)
+            raise ValueError('문서 전체 요약 응답이 잘렸습니다. 출력 한도 조정이 필요하며 불완전한 결과는 저장하지 않았습니다.')
         if finish!='stop': raise ValueError(f'응답 미완료({finish}): 결과를 확인하세요.')
         try:
             raw=choice['message']['content'].strip()

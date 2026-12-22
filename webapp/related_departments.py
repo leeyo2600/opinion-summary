@@ -1,4 +1,4 @@
-"""관련부서 찾기: KURE 1차 추천(임베딩+재순위) 후 LLM이 후보 안에서 최대 2개를 확정한다.
+"""소관부서 추천: KURE 1차 추천(임베딩+재순위) 후 LLM이 후보 안에서 최대 2개를 확정한다.
 
 바탕화면 '관련부서찾기'의 fill_departments.py / llm_review.py 방식을 옮긴 것이다.
 내장 실행환경에 맞춰 numpy·pandas 없이 동작하고, LLM은 앱의 BizRouter 연결을 사용한다.
@@ -8,15 +8,11 @@ import hashlib
 import json
 import re
 import time
-from copy import copy
-from datetime import datetime
-from io import BytesIO, StringIO
+from io import StringIO
 from math import sumprod
 
 import httpx
-from openpyxl import load_workbook
 
-from lawtool import ROOT
 from webapp.api import OUTPUT, SSL_CONTEXT
 from webapp.api_errors import http_error_message
 
@@ -27,9 +23,6 @@ RERANK_MODEL = 'kure-reranker-nano-20261016'
 DEFAULT_TPM = 200000  # 원문 저장에 동의하지 않은 계정의 기본 한도
 TOPK, TOP_N, CANDIDATES = 15, 2, 10
 NONE = '해당없음'
-CONTENT_HEADERS = ('제안이유 및 주요내용', '주요내용')
-TARGET = '비고(관련부서)'
-EXTRA = ('KURE추천(1차)', '변경여부', 'LLM판단신뢰도', 'LLM검토의견')
 
 SYSTEM = """당신은 행정안전부 법령 협의 담당자입니다.
 다른 부처(또는 행안부)가 제·개정하는 법령의 주요내용을 보고, 행정안전부 안에서 의견을 내거나 검토해야 할 관련부서를 고릅니다.
@@ -65,28 +58,6 @@ def parse_departments(data):
     if len({name for name, _ in rows}) != len(rows):
         raise ValueError('부서 CSV에 같은 부서명이 두 번 이상 있습니다.')
     return rows
-
-
-def read_laws(data):
-    """첫 시트에서 주요내용이 있는 행을 읽고, 서식이 유지된 통합문서를 함께 반환한다."""
-    try:
-        book = load_workbook(BytesIO(data))
-        sheet = book.worksheets[0]
-    except Exception:
-        raise ValueError('엑셀 파일을 읽지 못했습니다. 암호가 없는 .xlsx 파일인지 확인해주세요.') from None
-    header = [str(cell.value or '').strip() for cell in sheet[1]]
-    content = next((name for name in CONTENT_HEADERS if name in header), None)
-    if '법령명' not in header or content is None:
-        raise ValueError("엑셀 첫 행에 '법령명'과 '주요내용'(또는 '제안이유 및 주요내용') 열이 필요합니다.")
-
-    def value(row, name):
-        return str(sheet.cell(row, header.index(name) + 1).value or '').strip() if name in header else ''
-
-    laws = [{'row': row, '법령명': value(row, '법령명'), '소관기관': value(row, '소관기관').replace('\n', ' / '),
-             '주요내용': value(row, content)} for row in range(2, sheet.max_row + 1) if value(row, content)]
-    if not laws:
-        raise ValueError('엑셀에 주요내용이 입력된 행이 없습니다.')
-    return book, sheet, laws
 
 
 def law_query(name, content):
@@ -264,28 +235,6 @@ def change_label(final, top):
     return '일부 교체' if set(final) & set(top) else '전부 교체'
 
 
-def write_columns(sheet, results):
-    """기존 열과 서식은 두고 결과 열만 채운다. 같은 이름의 열이 있으면 다시 사용한다."""
-    header = [str(cell.value or '').strip() for cell in sheet[1]]
-    sample = sheet.cell(1, header.index('법령명') + 1)
-    for position, name in enumerate((TARGET, *EXTRA)):
-        if name in header:
-            column = header.index(name) + 1
-        else:
-            header.append(name)
-            column = len(header)
-            cell = sheet.cell(1, column, name)
-            for style in ('font', 'fill', 'alignment', 'border'):
-                setattr(cell, style, copy(getattr(sample, style)))
-            sheet.column_dimensions[cell.column_letter].width = 60 if name == 'LLM검토의견' else 24
-        for row, values in results.items():
-            cell = sheet.cell(row, column, values[position][:32767])
-            cell.data_type = 's'  # 수식으로 해석되지 않게 한다.
-            alignment = copy(cell.alignment)
-            alignment.wrap_text, alignment.vertical = True, 'top'
-            cell.alignment = alignment
-
-
 def recommend(laws, departments, kure, api_key, connection, notify=lambda number, message: None):
     """법령마다 (법령, 결과 열 5개, 오류 문구)를 차례로 반환한다. 한 법령의 오류는 다음 법령에 영향을 주지 않는다."""
     documents = [f'{name}: {duty}' for name, duty in departments]
@@ -315,38 +264,3 @@ def recommend(laws, departments, kure, api_key, connection, notify=lambda number
             error_message = str(error) if isinstance(error, ValueError) else '처리 실패: ' + type(error).__name__
             changed, opinion = '처리 오류', error_message
         yield law, (final, first, changed, confidence, opinion), error_message
-
-
-def find_departments(workbook, departments, kure_key, api_key, progress, *, connection):
-    """workbook/departments: 업로드 바이트. 요약 작업과 같은 결과 형식을 반환한다."""
-    issues, rows, records, results, success, total, xlsx = [], [], [], {}, 0, 0, None
-    kure = Kure(kure_key)
-    try:
-        departments = parse_departments(departments)
-        book, sheet, laws = read_laws(workbook)
-        total = len(laws)
-        for law, values, error in recommend(laws, departments, kure, api_key, connection,
-                                            lambda number, message: progress.put((number, total, message))):
-            if error:
-                issues.append({'file': f"{law['row']}행 {law['법령명']}", 'error': error})
-            else:
-                success += 1
-            results[law['row']] = values
-            rows.append([law['법령명'], *values])
-            records.append({'row': law['row'], '법령명': law['법령명'],
-                            **dict(zip(('관련부서', '1차추천', '변경여부', '신뢰도', '검토의견'), values))})
-        write_columns(sheet, results)
-        stream = BytesIO()
-        book.save(stream)
-        xlsx = stream.getvalue()
-        folder = ROOT / 'output' / ('관련부서찾기_' + datetime.now().strftime('%Y-%m-%d_%H시%M분%S초_%f'))
-        folder.mkdir(parents=True)
-        (folder / '관련부서_찾기결과.xlsx').write_bytes(xlsx)
-        (folder / '처리기록.json').write_text(json.dumps(
-            {'model': connection.department_model, 'kure_models': [DENSE_MODEL, SPARSE_MODEL, RERANK_MODEL],
-             'kure_tokens': kure.tokens, 'department_count': len(departments), 'results': records},
-            ensure_ascii=False, indent=2), encoding='utf-8')
-    except Exception as error:
-        message = str(error) if isinstance(error, ValueError) else '작업 처리 실패: ' + type(error).__name__
-        issues.append({'file': '관련부서 찾기', 'error': message})
-    return {'xlsx': xlsx, 'rows': rows, 'issues': issues, 'total': total, 'success': success}

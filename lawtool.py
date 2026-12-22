@@ -1,8 +1,7 @@
-"""Local-only law amendment summarizer. No inference network calls."""
+"""HWP/HWPX 본문 읽기, 주요내용 구간 찾기, 요약 지침, 엑셀 저장."""
 from __future__ import annotations
-import argparse, hashlib, json, re, subprocess, sys, traceback, zipfile, tempfile, shutil
+import re, subprocess, zipfile
 from pathlib import Path
-from datetime import datetime
 from defusedxml import ElementTree as ET
 ROOT = Path(__file__).resolve().parent
 
@@ -43,36 +42,6 @@ def read_hwpx(path):
             buf=[]; walk(ET.fromstring(z.read(name))); flush()
     if not lines: raise ReviewRequired('본문 텍스트가 없습니다. 이미지 문서는 OCR이 필요합니다.')
     return lines
-
-def collect_documents(path, temp_root):
-    """Expand an input ZIP recursively (the real package has nested ZIPs)."""
-    path = Path(path)
-    if path.suffix.lower() in {'.hwp', '.hwpx'}:
-        return [path]
-    if path.suffix.lower() != '.zip':
-        raise ValueError(f'Unsupported input format: {path.name}')
-    Path(temp_root).mkdir(parents=True, exist_ok=True)
-    out = Path(tempfile.mkdtemp(prefix='pkg_', dir=str(temp_root)))
-    with zipfile.ZipFile(path) as z:
-        z.extractall(out)
-    docs = []
-    for p in out.rglob('*'):
-        if p.suffix.lower() in {'.hwp', '.hwpx'}:
-            docs.append(p)
-        elif p.suffix.lower() == '.zip':
-            docs.extend(collect_documents(p, Path(temp_root)))
-    # ZIPs in this package contain legacy CP949 filenames.  Java and Windows
-    # can disagree on those decoded names, so hand downstream stages stable
-    # ASCII paths while retaining the original name only in the report.
-    safe=[]
-    for i, doc in enumerate(sorted(docs, key=lambda p: str(p)), 1):
-        fd, name = tempfile.mkstemp(prefix=f'doc_{i:04d}_', suffix=doc.suffix.lower(), dir=str(temp_root))
-        import os
-        os.close(fd)
-        target=Path(name)
-        shutil.copy2(doc, target)
-        safe.append(target)
-    return safe
 
 # Match a heading only, not a table-of-contents entry ending in page numbers.
 HEAD=re.compile(r'^\s*(?P<prefix>(?:\d+\s*[.)]|[가-하]\s*[.)]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+[.\s]*|[□■○●◆◇▶]+)\s*)?(?:주\s*요\s*(?:개\s*정\s*)?내\s*용|개\s*정\s*주\s*요\s*내\s*용)\s*[:：]?\s*$')
@@ -138,10 +107,7 @@ def join_split_titles(lines):
 
 def convert_hwp(src, folder, cfg):
     jar=ROOT/cfg['converter_jar']
-    if not jar.exists():
-        from webapp.converter_runtime import ensure_converter
-        try: ensure_converter(jar)
-        except ValueError as error: raise ReviewRequired(str(error)) from error
+    if not jar.exists(): raise ReviewRequired('HWP 변환 JAR 없음: '+cfg['converter_jar'])
     out=folder/(src.stem+'.hwpx')
     try:
         r=subprocess.run(['java','-jar',str(jar),str(src.resolve()),str(out.resolve())],capture_output=True,timeout=180)
@@ -209,67 +175,7 @@ SYSTEM = """법령의 주요내용을 짧고 명확하게 요약한다. 문서 �
 ]}
 
 반드시 JSON 형식 {"items":["- 개정사항"]}만 출력한다."""
-class Summarizer:
-    def __init__(self,cfg):
-        from windows_runtime import prepare_windows_dlls
-        prepare_windows_dlls()
-        import llama_cpp
-        if cfg['n_gpu_layers']!=0 and not llama_cpp.llama_supports_gpu_offload():
-            raise RuntimeError('GPU 지원 없는 llama-cpp-python입니다. setup_gpu.cmd를 실행하세요. CPU 시험은 config.json의 n_gpu_layers를 0으로 설정합니다.')
-        path=ROOT/cfg['model_path']
-        if not path.exists(): raise FileNotFoundError(f'모델 파일이 없습니다: {path}')
-        self.cfg=cfg
-        self.llm=llama_cpp.Llama(model_path=str(path),n_ctx=cfg['n_ctx'],n_gpu_layers=cfg['n_gpu_layers'],
-            n_batch=cfg['n_batch'],seed=42,verbose=False)
-    def count(self,s): return len(self.llm.tokenize(s.encode('utf-8')))
-    def chunks(self,text):
-        budget=self.cfg['n_ctx']-self.cfg['max_tokens']-self.count(SYSTEM)-300
-        if budget<300: raise ValueError('n_ctx가 너무 작습니다.')
-        chunks=[]; current=''
-        # Preserve paragraphs; only split very long paragraphs by Unicode characters.
-        for line in text.splitlines():
-            if self.count(line)>budget:
-                if current: chunks.append(current); current=''
-                while line:
-                    lo,hi=1,len(line)
-                    while lo<hi:
-                        mid=(lo+hi+1)//2
-                        if self.count(line[:mid])<=budget: lo=mid
-                        else: hi=mid-1
-                    chunks.append(line[:lo]); line=line[lo:]
-                continue
-            candidate=current+'\n'+line if current else line
-            if self.count(candidate)>budget:
-                chunks.append(current); current=line
-            else: current=candidate
-        if current: chunks.append(current)
-        return chunks
-    def summarize(self,text):
-        items=[]
-        for chunk in self.chunks(text):
-            response=self.llm.create_chat_completion(messages=[{'role':'system','content':SYSTEM},
-                {'role':'user','content':'<주요내용>\n'+chunk+'\n</주요내용>'}],
-                response_format={'type':'json_object'},temperature=self.cfg['temperature'],max_tokens=self.cfg['max_tokens'])
-            choice=response['choices'][0]
-            if choice.get('finish_reason')=='length': raise ReviewRequired('요약 출력 길이 초과: max_tokens를 늘리거나 입력을 더 작게 나눠야 합니다.')
-            try: obj=json.loads(choice['message']['content'])
-            except (ValueError,TypeError): raise ReviewRequired('모델 JSON 응답을 해석할 수 없습니다.')
-            values=obj.get('items') if isinstance(obj,dict) else None
-            if not isinstance(values,list) or not values or not all(isinstance(v,str) and v.strip() for v in values):
-                raise ReviewRequired('모델 응답의 items 형식이 올바르지 않습니다.')
-            for item in values:
-                item=re.sub(r'^\s*[-•]\s*','',item).strip().replace('\n',' ')
-                # Reject new numeric facts/article identifiers, ignoring formatting spaces.
-                original=re.sub(r'\s','',chunk)
-                original=re.sub(r'안(\d+조)',r'안제\1',original)
-                for num in re.findall(r'\d+(?:[.,]\d+)*',item):
-                    if num not in original: raise ReviewRequired('원문에 없는 숫자가 요약에 생성되었습니다: '+num)
-                for article in re.findall(r'제\s*\d+\s*조(?:\s*의\s*\d+)?',item):
-                    if re.sub(r'\s','',article) not in original: raise ReviewRequired('원문에 없는 조문이 생성되었습니다: '+article)
-                if item not in items: items.append(item)
-        return items
-
-def write_excel(rows,path,headers=None,widths=None):
+def write_excel(rows,path,headers=None,widths=None,center_columns=()):
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
     from openpyxl.utils import get_column_letter
@@ -279,69 +185,13 @@ def write_excel(rows,path,headers=None,widths=None):
         if any(isinstance(value,str) and len(value)>32767 for value in row): raise ReviewRequired('엑셀 셀 글자 수 한도 초과')
         ws.append(row)
         for c in ws[ws.max_row]: c.data_type='s' # Prevent Excel formula interpretation.
-    for c in ws[1]: c.font=Font(bold=True,color='FFFFFF'); c.fill=PatternFill('solid',fgColor='23465C')
+    for c in ws[1]:
+        c.font=Font(bold=True,color='FFFFFF'); c.fill=PatternFill('solid',fgColor='23465C')
+        c.alignment=Alignment(horizontal='center',vertical='center',wrap_text=True)
     for r in ws.iter_rows(min_row=2):
-        for c in r: c.alignment=Alignment(vertical='top',wrap_text=True)
+        for c in r:
+            if c.column in center_columns: c.alignment=Alignment(horizontal='center',vertical='center',wrap_text=True)
+            else: c.alignment=Alignment(vertical='top',wrap_text=True)
     for i,w in enumerate(widths or [38,105,22,20,25],1): ws.column_dimensions[get_column_letter(i)].width=w
     ws.freeze_panes='A2'; ws.auto_filter.ref=ws.dimensions
     wb.save(path)
-
-def run(input_path,extract_only=False):
-    cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
-    unpack = ROOT/'output'/'_input_unpack'
-    if input_path.is_file() and input_path.suffix.lower()=='.zip':
-        files = collect_documents(input_path, unpack)
-    else:
-        candidates=[input_path] if input_path.is_file() else sorted(p for p in input_path.rglob('*') if p.suffix.lower() in {'.hwp','.hwpx','.zip'})
-        files=[]
-        for p in candidates:
-            files.extend(collect_documents(p, unpack) if p.suffix.lower()=='.zip' else [p])
-    if not files: raise ValueError('input 폴더에 HWP 또는 HWPX 파일을 넣어주세요.')
-    folder=ROOT/'output'/datetime.now().strftime('%Y%m%d_%H%M%S_%f'); folder.mkdir(parents=True)
-    rows=[]; issues=[]; records=[]; engine=None
-    if not extract_only: engine=Summarizer(cfg)
-    for idx,src in enumerate(files,1):
-        print(f'[{idx}/{len(files)}] {src.name}',flush=True)
-        work=folder/f'{idx:03d}_{src.stem}'; work.mkdir()
-        try:
-            target=convert_hwp(src,work,cfg) if src.suffix.lower()=='.hwp' else src
-            lines=read_hwpx(target)
-            (work/'extracted.txt').write_text('\n'.join(lines),encoding='utf-8')
-            sections=find_sections(lines)
-            (work/'sections.json').write_text(json.dumps(sections,ensure_ascii=False,indent=2),encoding='utf-8')
-            if extract_only:
-                records.append({'source':str(src),'status':'extracted','sections':sections}); continue
-            if engine is None: engine=Summarizer(cfg)
-            # Commit a file only after ALL sections succeed.
-            grouped={}
-            for sec in sections:
-                grouped.setdefault(sec['law'],[]).extend(engine.summarize(sec['text']))
-            newrows=[]
-            for law,items in grouped.items():
-                summary='\n'.join('- '+v for v in dict.fromkeys(items))
-                if len(summary)>32767: raise ReviewRequired('요약이 엑셀 셀 한도 초과')
-                meta = next((s for s in sections if s['law']==law), {})
-                newrows.append([law,summary,meta.get('agency',''),meta.get('deadline',''),meta.get('note','')])
-            rows.extend(newrows)
-            records.append({'source':str(src),'status':'summarized','laws':list(grouped)})
-        except Exception as e:
-            issues.append({'source':str(src),'error':str(e)})
-            (work/'error.txt').write_text(traceback.format_exc(),encoding='utf-8')
-            print('  확인 필요: '+str(e),flush=True)
-    (folder/'report.json').write_text(json.dumps({'mode':'extract_only' if extract_only else 'summary','model_path':cfg.get('model_path'),'model_source':cfg.get('model_source'), 'settings':{k:cfg.get(k) for k in ['n_ctx','n_gpu_layers','max_tokens','temperature']},'files':records,'issues':issues},ensure_ascii=False,indent=2),encoding='utf-8')
-    if not extract_only: write_excel(rows,folder/'summary.xlsx')
-    print(f'완료: {len(records)}개 / 확인 필요: {len(issues)}개\n결과 폴더: {folder}')
-    if not extract_only and not rows: print('성공한 요약이 없어 엑셀에는 열 제목만 있습니다.')
-    return 2 if issues else 0
-
-if __name__=='__main__':
-    if hasattr(sys.stdout, 'reconfigure'):
-        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
-    parser=argparse.ArgumentParser()
-    parser.add_argument('--input',type=Path,default=ROOT/'input'/'source')
-    parser.add_argument('--extract-only',action='store_true',help='모델 없이 변환/주요내용 추출만 시험')
-    args=parser.parse_args()
-    try: sys.exit(run(args.input,args.extract_only))
-    except Exception:
-        traceback.print_exc(); sys.exit(1)

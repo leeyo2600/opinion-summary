@@ -14,38 +14,24 @@ def package_number(group):
     return ''
 
 
-def law_label(law,member,number):
-    # Keep representative metadata for bill grouping/audit, not the display label.
-    return (f'{number}. ' if number else '')+law
+def law_label(law,member,number=''):
+    # 연번은 별도 칼럼으로 분리하고, 의원 발의안은 법령명 뒤에 의원명을 붙인다.
+    return law+(f'({member}의원)' if member else '')
 
 
 def unit_labels(units,number):
-    """Number separate summary units within a package, regardless of law name."""
+    """Return (연번, 법령명) per summary unit; number units within a package."""
     labels=[]
     for branch,unit in enumerate(units,1):
         display_number=number
         if number and len(units)>1:
             display_number=f'{number}-{branch}'
-        labels.append(law_label(unit['law'],unit.get('representative',''),display_number))
+        labels.append((display_number,law_label(unit['law'],unit.get('representative',''))))
     return labels
 
 
 def organization_label(agency,department):
     return '\n'.join(str(value).strip() for value in (agency,department) if value and str(value).strip())
-
-
-def department_label(record):
-    """Use the article's organizational unit, with the chapter as fallback."""
-    name=record['department_name']
-    parent=record.get('article_title','').strip()
-    parent=re.sub(r'에 두는 (?:과|부서)$','',parent)
-    # Article headings sometimes name the head rather than the organization.
-    parent=re.sub(r'(실|국|본부|원|소|센터|단|부)장$',r'\1',parent)
-    if parent in {'센터','지방과학수사연구소 등'} or not re.search(r'(실|국|본부|원|소|센터|단|부|관|대변인)$',parent):
-        parent=''
-    if not parent or parent==name:
-        parent=record.get('organization','').strip()
-    return organization_label(parent if parent!=name else '',name)
 
 
 def deadline_label(value):

@@ -21,7 +21,7 @@ from flask import Flask, jsonify, redirect, render_template, request, send_file,
 from lawtool import write_excel
 from webapp.api import CONTEXT, OUTPUT, SSL_CONTEXT, ApiSummarizer
 from webapp.display import deadline_label, organization_label, package_number, unit_labels
-from webapp.jobs import build_units
+from webapp.jobs import EXCEL_HEADERS, EXCEL_WIDTHS, build_units
 from webapp.llm_connection import resolve_connection
 from webapp.packages import UNSUPPORTED_PDF, document_order, group_documents, read_document
 from webapp.related_departments import NONE, Kure, parse_departments, recommend
@@ -190,9 +190,10 @@ def group():
                 'name': item['name'],
                 'agency': organization_label(letter['agency'], letter['department']) if letter else '',
                 'deadline': deadline_label(letter['deadline']) if letter else '',
-                'units': [{'law': unit['law'], 'label': label, 'documents': [doc['number'] for doc in unit['documents']],
+                'units': [{'law': unit['law'], 'serial': serial, 'label': label,
+                           'documents': [doc['number'] for doc in unit['documents']],
                            'main': '\n'.join(dict.fromkeys(unit['sections']))}
-                          for unit, label in zip(units, unit_labels(units, package_number(item)))]})
+                          for unit, (serial, label) in zip(units, unit_labels(units, package_number(item)))]})
         except Exception as error:
             groups.append({'name': item['name'], 'units': [], 'error': str(error) if isinstance(error, ValueError)
                            else '문서 처리 실패: ' + type(error).__name__})
@@ -228,7 +229,9 @@ def department():
     _, values, error = next(recommend([law], DEPARTMENTS, Kure(kure_key), api_key, resolve_connection()))
     if error:
         raise ValueError(error)
-    return jsonify(department=values[0] or NONE)
+    # law_summary와 같은 표기: 관련부서가 없으면 '없음', 여러 부서는 줄을 바꿔 적는다.
+    final = values[0]
+    return jsonify(department='\n'.join(final.split(', ')) if final and final != NONE else '없음')
 
 
 def excel(stream):
@@ -240,8 +243,8 @@ def excel(stream):
 @app.post('/web/summary-export')
 def summary_export():
     rows = body().get('rows')
-    if not isinstance(rows, list) or not rows or not all(strings(row) and len(row) == 5 for row in rows):
+    if not isinstance(rows, list) or not rows or not all(strings(row) and len(row) == len(EXCEL_HEADERS) for row in rows):
         raise ValueError('결과 형식을 확인해주세요.')
     stream = BytesIO()
-    write_excel(rows, stream, headers=['법령명', '주요내용', '소관기관', '제출기한', '비고(소관부서)'])
+    write_excel(rows, stream, headers=EXCEL_HEADERS, widths=EXCEL_WIDTHS, center_columns=(1,))
     return excel(stream)

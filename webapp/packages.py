@@ -1,9 +1,8 @@
-"""Bounded archive reading and source-backed consultation metadata."""
+"""문서 읽기, 공문 메타정보 추출, 공문-법안 연결."""
 import io
 import re
-import zipfile
 from datetime import date
-from pathlib import PurePosixPath, Path
+from pathlib import Path
 from pypdf import PdfReader
 from lawtool import read_hwpx, convert_hwp, ReviewRequired
 
@@ -21,43 +20,23 @@ def document_order(doc):
     return tuple(natural_key(part) for part in parts)
 
 
-def unpack(files,issues=None):
-    documents=[]; used=0; count=0
-    recoverable=(zipfile.BadZipFile, EOFError, OSError, RuntimeError, NotImplementedError)
-    def record(source,error):
-        if issues is None: raise error
-        issues.append({'file':source,'error':type(error).__name__+': '+str(error)[:500]})
-    def visit(name,data,scope,depth):
-        nonlocal used,count
-        count+=1
-        if depth>8 or count>1000: raise ReviewRequired('압축 깊이 또는 파일 수 한도 초과')
-        suffix=PurePosixPath(name).suffix.lower()
-        if suffix=='.zip':
-            with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                for entry in archive.infolist():
-                    if entry.is_dir(): continue
-                    member=entry.filename
-                    if not entry.flag_bits & 2048:
-                        try: member=member.encode('cp437').decode('cp949')
-                        except UnicodeError: pass
-                    member=member.replace('\\','/')
-                    path=PurePosixPath(member)
-                    if path.is_absolute() or '..' in path.parts or ':' in member:
-                        raise ReviewRequired('안전하지 않은 압축 경로')
-                    used+=entry.file_size
-                    if used>250*1024*1024: raise ReviewRequired('압축 해제 용량 250MB 초과')
-                    try:
-                        visit(path.name,archive.read(entry),scope+(name,)+path.parts[:-1],depth+1)
-                    except recoverable as error:
-                        record(' / '.join(scope+(name,member)),error)
-        elif suffix in {'.hwp','.hwpx','.pdf'}:
-            documents.append({'name':name,'data':data,'scope':scope,'source':' / '.join(scope+(name,))})
-    for index,(name,data) in enumerate(files):
-        try:
-            visit(name,data,(str(index),) if name.lower().endswith('.zip') else ('loose',),0)
-        except recoverable as error:
-            record(name,error)
-    return sorted(documents,key=document_order)
+# 공문 상단에 기관명이 한 줄로 따로 추출되지 않는 경우(로고 이미지, 슬로건과 같은 줄 등)를 위한 보완.
+KNOWN_AGENCIES=('금융위원회','공정거래위원회','국민권익위원회','개인정보보호위원회','원자력안전위원회',
+                '방송통신위원회','방송미디어통신위원회','국가인권위원회','중앙선거관리위원회')
+
+
+def agency_fallback(header,text):
+    head=re.sub(r'\s+','',header)
+    # 1) 상단(수신 이전)에 알려진 위원회명이 포함된 경우
+    for name in KNOWN_AGENCIES:
+        if name in head: return [name]
+    # 2) 하단 발신명의: '금융위원회위원장', '○○부장관', '○○청장', '○○처장'
+    signer=[]
+    for line in text.splitlines():
+        match=re.fullmatch(r'([가-힣\s]{2,30}?(?:위원회|부|청|처))\s*(?:위원장|장관|청장|처장)\s*',line.strip())
+        if match: signer.append(re.sub(r'\s+','',match.group(1)))
+    if signer: return [signer[-1]]
+    return []
 
 
 def metadata(text):
@@ -67,6 +46,8 @@ def metadata(text):
     laws=[re.sub(r'\s+',' ',x).strip() for x in laws]
     header=text.split('수신',1)[0]
     sender=[re.sub(r'\s+','',line) for line in header.splitlines() if re.fullmatch(r'[가-힣\s]+(?:부|청|처|원|위원회)\s*',line.strip())]
+    if not sender:
+        sender=agency_fallback(header,text)
     department=re.search(r'시행([가-힣A-Za-z0-9]+)-\d+',compact)
     suffix=r'(?:\([월화수목금토일]\))?(?:(\d{1,2}):(\d{2}))?까지'
     matches=re.findall(r'(?<!\d)(20\d{2}|\d{2})[.년](\d{1,2})[.월](\d{1,2})[.일]?'+suffix,compact)
@@ -96,10 +77,6 @@ def metadata(text):
             'warnings':warnings}
 
 
-def is_blank_form(name):
-    return bool(re.search(r'양식|서식',name) and re.search(r'검토|의견',name))
-
-
 def read_document(doc,index,folder,cfg):
     """Read one document in place and return its kind: letter, bill or unsupported."""
     suffix=Path(doc['name']).suffix.lower()
@@ -124,23 +101,6 @@ def read_document(doc,index,folder,cfg):
 
 
 UNSUPPORTED_PDF='지원하지 않는 PDF 자료입니다. 공문 및 입법·행정예고 PDF만 처리합니다.'
-
-
-def prepare(files,folder,cfg,issues=None):
-    issues=issues if issues is not None else []
-    docs=unpack(files,issues); letters=[]; bills=[]; ignored=[]
-    failed_scopes=[]
-    for index,doc in enumerate(docs):
-        if is_blank_form(doc['name']):
-            ignored.append(doc['source']); continue
-        try:
-            kind=read_document(doc,index,folder,cfg)
-            if kind=='unsupported': issues.append({'file':doc['source'],'error':UNSUPPORTED_PDF})
-            else: (letters if kind=='letter' else bills).append(doc)
-        except Exception as error:
-            issues.append({'file':doc['source'],'error':type(error).__name__+': '+str(error)[:500]})
-            if doc['name'].lower().endswith('.pdf'): failed_scopes.append(doc['scope'])
-    return group_documents(letters,bills,failed_scopes,issues),ignored
 
 
 def group_documents(letters,bills,failed_scopes,issues):

@@ -265,7 +265,7 @@
           let department = '';
           try { ({department} = await callJson('/web/department', {...keys, law: unit.law, agency: group.agency, items})); }
           catch (error) { issues.push({file: unit.label, error: error.message}); }
-          pending.push([unit.label, items.map((item) => `- ${item}`).join('\n'), group.agency, group.deadline, department]);
+          pending.push([unit.serial, unit.label, items.map((item) => `- ${item}`).join('\n'), group.agency, group.deadline, department]);
         }
         result.rows.push(...pending);
         result.success++;

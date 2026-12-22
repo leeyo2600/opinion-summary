@@ -47,6 +47,10 @@ DOCUMENT_LIMIT = 100 * 1024 * 1024  # PC용 업로드 한도와 같다.
 ACCESS = hmac.new(SECRET.encode(), PASSWORD.encode(), hashlib.sha256).hexdigest()
 
 app = Flask(__name__, static_folder='assets', static_url_path='/assets')
+# 화면 파일 주소에 내용 해시를 붙여, 배포 후 브라우저가 예전 스크립트를 캐시에서 쓰지 않게 한다.
+ASSET_VERSION = hashlib.sha256(b''.join(
+    (ROOT / 'assets' / name).read_bytes() for name in ('html.css', 'html.js', 'web-shim.js'))).hexdigest()[:12]
+app.jinja_env.globals['asset_version'] = ASSET_VERSION
 app.config.update(SECRET_KEY=SECRET, MAX_CONTENT_LENGTH=4_500_000, SESSION_COOKIE_HTTPONLY=True,
                   SESSION_COOKIE_SAMESITE='Strict', SESSION_COOKIE_SECURE=bool(os.environ.get('VERCEL')))
 

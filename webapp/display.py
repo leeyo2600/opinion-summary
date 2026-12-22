@@ -4,13 +4,24 @@ from datetime import datetime
 
 
 def package_number(group):
-    # Ignore upload indexes and date-prefixed aggregate archive names.
+    """묶음(공문+법안)이 공통으로 속한 ZIP·폴더 경로 중 가장 안쪽 이름의 앞 번호를 연번으로 쓴다.
+
+    '1. 의견조회_자료.zip' 안에 '12. …의견조회.zip'이 든 통합 ZIP이면 바깥의 1이 아니라 12를 쓴다.
+    첫 칸(업로드 순서 또는 'loose')은 번호로 보지 않는다.
+    """
     docs=([group['letter']] if group.get('letter') else [])+group['documents']
-    for doc in docs:
-        for part in doc.get('scope', ())[1:]:
-            match=re.match(r'^\s*(\d{1,3}(?:-\d{1,3})?)(?:[._)\s]|-(?!\d)|$)',part,re.I)
-            if match:
-                return '-'.join(str(int(number)) for number in match.group(1).split('-'))
+    scopes=[tuple(doc.get('scope', ()))[1:] for doc in docs]
+    common=[]
+    for parts in zip(*scopes):
+        if len(set(parts))!=1: break
+        common.append(parts[0])
+    # 묶음 ZIP 안의 '1. 법률안' 같은 하위 폴더 번호보다 ZIP 이름의 번호를 먼저 본다.
+    ordered=[part for part in reversed(common) if part.lower().endswith('.zip')]
+    ordered+=[part for part in reversed(common) if not part.lower().endswith('.zip')]
+    for part in ordered:
+        match=re.match(r'^\s*(\d{1,3}(?:-\d{1,3})?)(?:[._)\s]|-(?!\d)|$)',part,re.I)
+        if match:
+            return '-'.join(str(int(number)) for number in match.group(1).split('-'))
     return ''
 
 
